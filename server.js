@@ -9,6 +9,7 @@ const { Resend } = require('resend');
 const Stripe = require('stripe');
 const Anthropic = require('@anthropic-ai/sdk');
 const anthropic = process.env.ANTHROPIC_API_KEY ? new Anthropic() : null;
+const { createChatEngine } = require('./chat-engine');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -740,6 +741,14 @@ function generateResponse(animal, msg) {
   `);
 
   try {
+    // Chat personalization fields. Additive only: never changes or removes existing data.
+    await pool.query(`ALTER TABLE animals ADD COLUMN IF NOT EXISTS rescue_story TEXT`);
+    await pool.query(`ALTER TABLE animals ADD COLUMN IF NOT EXISTS favorite_treat TEXT`);
+    await pool.query(`ALTER TABLE animals ADD COLUMN IF NOT EXISTS best_friend TEXT`);
+    await pool.query(`ALTER TABLE animals ADD COLUMN IF NOT EXISTS quirk TEXT`);
+  } catch (e) { console.error('Animal chat columns migration failed:', e.message); }
+
+  try {
     await pool.query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS header TEXT`);
     await pool.query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS subheader TEXT`);
     await pool.query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS about_content TEXT`);
@@ -785,10 +794,14 @@ initDB().catch(console.error);
 
 app.locals.calcAge = calcAge;
 
+const chatEngine = createChatEngine({ speciesKnowledge, breedKnowledge, calcAge, getAgeCategory });
+
 const formatAnimal = (row) => ({
   id: row.id, name: row.name, nickname: row.nickname, species: row.species, breed: row.breed,
   birthday: row.birthday, personality: row.personality, description: row.description,
-  chatPersonality: row.chat_personality, photos: row.photos || [], featured: row.featured
+  chatPersonality: row.chat_personality, photos: row.photos || [], featured: row.featured,
+  rescueStory: row.rescue_story || '', favoriteTreat: row.favorite_treat || '',
+  bestFriend: row.best_friend || '', quirk: row.quirk || ''
 });
 
 const formatSettings = (row) => ({
@@ -839,27 +852,37 @@ app.get('/chat/:id', async (req, res) => {
   if (result.rows.length === 0) return res.status(404).send('Not found');
   const animal = formatAnimal(result.rows[0]);
   const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
-  res.render('public/chat', { animal, settings, calcAge });
+  req.session.chatState = req.session.chatState || {};
+  req.session.chatState[animal.id] = { asked: [], used: {}, count: 0 };
+  const suggestions = chatEngine.suggestions(animal, req.session.chatState[animal.id], settings);
+  res.render('public/chat', { animal, settings, calcAge, suggestions });
 });
 
 app.post('/api/chat/:id', async (req, res) => {
   const result = await pool.query('SELECT * FROM animals WHERE id = $1', [req.params.id]);
   if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
   const animal = formatAnimal(result.rows[0]);
+  const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
   const message = String(req.body.message || '').slice(0, 500);
-  if (!anthropic || !message) return res.json({ response: generateResponse(animal, message) });
+  const topic = req.body.topic ? String(req.body.topic) : null;
 
-  req.session.chats = req.session.chats || {};
-  const history = req.session.chats[animal.id] || [];
-  if (history.length >= 60) {
-    return res.json({ response: `I'm getting sleepy! Come visit me at the sanctuary, or chat again tomorrow. 💤` });
-  }
+  req.session.chatState = req.session.chatState || {};
+  const state = req.session.chatState[animal.id] = req.session.chatState[animal.id] || { asked: [], used: {}, count: 0 };
 
-  try {
-    const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
-    const system = `You are ${animal.name}${animal.nickname ? ` (nickname ${animal.nickname})` : ''}, a ${animal.breed} ${String(animal.species).toLowerCase()} living at Sierra Alpaca Sanctuary in ${settings.location || 'Camino, California'}. You are ${calcAge(animal.birthday)} old.
+  // 1. Free topic engine: answers every button tap and most typed questions
+  const engine = chatEngine.reply(animal, { message, topic }, state, settings);
+  let response = engine.response;
+
+  // 2. Optional AI for typed questions the engine can't place (only if ANTHROPIC_API_KEY is set)
+  if (!response && anthropic && message) {
+    req.session.chats = req.session.chats || {};
+    const history = req.session.chats[animal.id] || [];
+    if (history.length < 60) {
+      try {
+        const system = `You are ${animal.name}${animal.nickname ? ` (nickname ${animal.nickname})` : ''}, a ${animal.breed} ${String(animal.species).toLowerCase()} living at Sierra Alpaca Sanctuary in ${settings.location || 'Camino, California'}. You are ${calcAge(animal.birthday)} old.
 Personality: ${animal.personality}. Speaking style: ${animal.chatPersonality}.
-Your story: ${animal.description}
+Your story: ${animal.rescueStory || animal.description}
+${animal.favoriteTreat ? `Favorite treat: ${animal.favoriteTreat}.` : ''} ${animal.bestFriend ? `Best friend: ${animal.bestFriend}.` : ''} ${animal.quirk ? `Funny habit: ${animal.quirk}` : ''}
 About the sanctuary: ${settings.about || 'A rescue sanctuary for alpacas and farm animals that shares them with kids and seniors.'}
 
 Rules:
@@ -868,20 +891,24 @@ Rules:
 - Answer questions about your species accurately (diet, behavior, biology) in your own voice.
 - Never invent sanctuary facts like events, prices, hours, or medical details. If asked, say a human at the sanctuary can help and point to the Book a Visit page.
 - Only if someone asks how they can help, mention that donations feed and care for you and your friends, and point to the Donate page.`;
-
-    const r = await anthropic.messages.create({
-      model: 'claude-haiku-5-5',
-      max_tokens: 300,
-      system,
-      messages: [...history.slice(-12), { role: 'user', content: message }]
-    });
-    const reply = r.content.find(b => b.type === 'text')?.text || generateResponse(animal, message);
-    req.session.chats[animal.id] = [...history, { role: 'user', content: message }, { role: 'assistant', content: reply }];
-    res.json({ response: reply });
-  } catch (e) {
-    console.error('Chat AI failed:', e.message);
-    res.json({ response: generateResponse(animal, message) });
+        const r = await anthropic.messages.create({
+          model: 'claude-haiku-5-5',
+          max_tokens: 300,
+          system,
+          messages: [...history.slice(-12), { role: 'user', content: message }]
+        });
+        response = r.content.find(b => b.type === 'text')?.text || null;
+        if (response) req.session.chats[animal.id] = [...history, { role: 'user', content: message }, { role: 'assistant', content: response }];
+      } catch (e) {
+        console.error('Chat AI failed:', e.message);
+      }
+    }
   }
+
+  // 3. Friendly fallback that points to the question buttons
+  if (!response) response = chatEngine.fallback(animal, settings);
+
+  res.json({ response, suggestions: chatEngine.suggestions(animal, state, settings) });
 });
 
 app.get('/book', async (req, res) => {
@@ -1108,8 +1135,8 @@ app.get('/admin/animals/:id/edit', requireAdmin, async (req, res) => {
 app.post('/admin/animals', requireAdmin, upload.array('photos', 10), async (req, res) => {
   const photos = req.files ? req.files.map(f => f.path) : [];
   await pool.query(
-    'INSERT INTO animals (id, name, nickname, species, breed, birthday, personality, description, chat_personality, photos, featured) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-    [uuidv4(), req.body.name, req.body.nickname, req.body.species, req.body.breed, req.body.birthday, req.body.personality, req.body.description, req.body.chatPersonality, photos, req.body.featured === 'on']
+    'INSERT INTO animals (id, name, nickname, species, breed, birthday, personality, description, chat_personality, photos, featured, rescue_story, favorite_treat, best_friend, quirk) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)',
+    [uuidv4(), req.body.name, req.body.nickname, req.body.species, req.body.breed, req.body.birthday, req.body.personality, req.body.description, req.body.chatPersonality, photos, req.body.featured === 'on', req.body.rescueStory || '', req.body.favoriteTreat || '', req.body.bestFriend || '', req.body.quirk || '']
   );
   res.redirect('/admin/animals');
 });
@@ -1120,8 +1147,8 @@ app.post('/admin/animals/:id', requireAdmin, upload.array('photos', 10), async (
   const deletePhotos = req.body.deletePhotos ? (Array.isArray(req.body.deletePhotos) ? req.body.deletePhotos : [req.body.deletePhotos]) : [];
   existingPhotos = existingPhotos.filter(p => !deletePhotos.includes(p));
   await pool.query(
-    'UPDATE animals SET name=$1, nickname=$2, species=$3, breed=$4, birthday=$5, personality=$6, description=$7, chat_personality=$8, photos=$9, featured=$10 WHERE id=$11',
-    [req.body.name, req.body.nickname, req.body.species, req.body.breed, req.body.birthday, req.body.personality, req.body.description, req.body.chatPersonality, [...existingPhotos, ...newPhotos], req.body.featured === 'on', req.params.id]
+    'UPDATE animals SET name=$1, nickname=$2, species=$3, breed=$4, birthday=$5, personality=$6, description=$7, chat_personality=$8, photos=$9, featured=$10, rescue_story=$11, favorite_treat=$12, best_friend=$13, quirk=$14 WHERE id=$15',
+    [req.body.name, req.body.nickname, req.body.species, req.body.breed, req.body.birthday, req.body.personality, req.body.description, req.body.chatPersonality, [...existingPhotos, ...newPhotos], req.body.featured === 'on', req.body.rescueStory || '', req.body.favoriteTreat || '', req.body.bestFriend || '', req.body.quirk || '', req.params.id]
   );
   res.redirect('/admin/animals');
 });

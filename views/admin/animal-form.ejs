@@ -55,6 +55,32 @@
     <div>
       <label class="block text-sm font-medium mb-1.5">Chat Personality</label>
       <textarea name="chatPersonality" rows="2" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm resize-none" placeholder="Keywords for chat: shy, energetic, wise, playful..."><%= animal ? animal.chatPersonality : '' %></textarea>
+      <p class="text-xs text-neutral-400 mt-1">Sets the chat voice. Use one of: baby, shy, protective, independent, wise, playful, curious, gentle.</p>
+    </div>
+
+    <div class="border-t pt-5 space-y-4">
+      <div>
+        <h2 class="text-sm font-medium">Chat details</h2>
+        <p class="text-xs text-neutral-400 mt-1">Write these as the animal, in first person. Blank fields are fine; the chat just answers more generally.</p>
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-1.5">How I got here</label>
+        <textarea name="rescueStory" rows="3" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm resize-none" placeholder="e.g., I came from a farm in Oregon that was closing down. I was scared at first, but Pepper looked after me."><%= animal ? animal.rescueStory : '' %></textarea>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium mb-1.5">Favorite treat</label>
+          <input type="text" name="favoriteTreat" value="<%= animal ? animal.favoriteTreat : '' %>" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm" placeholder="e.g., apple slices">
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1.5">Best friend</label>
+          <input type="text" name="bestFriend" value="<%= animal ? animal.bestFriend : '' %>" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm" placeholder="e.g., Rose">
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-1.5">Funny habit</label>
+        <input type="text" name="quirk" value="<%= animal ? animal.quirk : '' %>" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm" placeholder="e.g., I hum at the moon every night.">
+      </div>
     </div>
     
     <div>
