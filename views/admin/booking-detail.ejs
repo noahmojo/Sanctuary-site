@@ -1,0 +1,98 @@
+<%- include('../partials/admin-header') %>
+<%
+  const b = booking;
+  const fmt = (iso, opts) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('en-US', Object.assign({ timeZone: 'America/Los_Angeles' }, opts)); };
+  const visitDate = !b.date ? 'No date given' : b.date === 'Flexible' ? 'Flexible' : fmt(b.date + 'T12:00:00', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  const firstName = (b.contact || '').split(' ')[0];
+  const subject = 'Your visit request with ' + (settings.siteName || 'Sierra Alpaca Sanctuary');
+  const body = 'Hi ' + firstName + ',\n\nThanks for asking us to visit ' + (b.organization || '') + '. \n\n';
+  const mailto = 'mailto:' + b.email + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+  const tel = (b.phone || '').replace(/[^0-9+]/g, '');
+  const badge = { pending: 'bg-amber-50 text-amber-700', confirmed: 'bg-emerald-50 text-emerald-700', completed: 'bg-sky-50 text-sky-700', declined: 'bg-neutral-100 text-neutral-500' };
+%>
+
+<a href="/admin/bookings" class="inline-block text-sm text-neutral-500 hover:text-neutral-900 mb-6">&larr; All requests</a>
+
+<% if (saved) { %>
+  <div class="bg-emerald-50 text-emerald-700 text-sm px-4 py-3 rounded-lg mb-6">Saved.</div>
+<% } %>
+
+<div class="grid lg:grid-cols-3 gap-6">
+  <div class="lg:col-span-2 space-y-6">
+    <div class="bg-white rounded-xl p-6">
+      <div class="flex flex-wrap items-start justify-between gap-3 mb-1">
+        <h1 class="text-2xl font-light"><%= b.organization || '(no organization)' %></h1>
+        <span class="px-3 py-1 rounded-full text-xs capitalize <%= badge[b.status] || badge.declined %>"><%= b.status %></span>
+      </div>
+      <p class="text-neutral-500 text-sm">
+        <%= b.type %> visit. Received <%= fmt(b.created_at, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) %>.
+      </p>
+
+      <div class="flex flex-wrap gap-2 mt-5">
+        <a href="<%= mailto %>" class="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700 transition">Reply by email</a>
+        <% if (tel) { %>
+          <a href="tel:<%= tel %>" class="bg-neutral-100 text-neutral-800 px-4 py-2 rounded-lg text-sm hover:bg-neutral-200 transition">Call <%= b.phone %></a>
+        <% } %>
+        <button type="button" data-copy="<%= b.email %>" class="copy-btn bg-neutral-100 text-neutral-800 px-4 py-2 rounded-lg text-sm hover:bg-neutral-200 transition">Copy email</button>
+      </div>
+
+      <dl class="grid sm:grid-cols-2 gap-x-6 gap-y-4 mt-6 pt-6 border-t border-neutral-100 text-sm">
+        <div><dt class="text-neutral-400">Contact</dt><dd class="text-neutral-900 mt-0.5"><%= b.contact %></dd></div>
+        <div><dt class="text-neutral-400">Email</dt><dd class="text-neutral-900 mt-0.5 break-all"><a href="<%= mailto %>" class="underline decoration-neutral-300 hover:decoration-neutral-900"><%= b.email %></a></dd></div>
+        <div><dt class="text-neutral-400">Phone</dt><dd class="text-neutral-900 mt-0.5"><%= b.phone || 'Not given' %></dd></div>
+        <div><dt class="text-neutral-400">Preferred date</dt><dd class="text-neutral-900 mt-0.5"><%= visitDate %></dd></div>
+        <div><dt class="text-neutral-400">Group size</dt><dd class="text-neutral-900 mt-0.5"><%= b.attendees || 'Not given' %></dd></div>
+        <div><dt class="text-neutral-400">Visit type</dt><dd class="text-neutral-900 mt-0.5"><%= b.type %></dd></div>
+      </dl>
+    </div>
+
+    <div class="bg-white rounded-xl p-6">
+      <h2 class="font-medium mb-3">Their message</h2>
+      <% if (b.message) { %>
+        <p class="text-neutral-700 leading-relaxed whitespace-pre-wrap break-words"><%= b.message %></p>
+      <% } else { %>
+        <p class="text-neutral-400 text-sm">They didn't include a message.</p>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="space-y-6">
+    <div class="bg-white rounded-xl p-6">
+      <h2 class="font-medium mb-3">Status</h2>
+      <form method="POST" action="/admin/bookings/<%= b.id %>/status" class="grid grid-cols-2 gap-2">
+        <input type="hidden" name="back" value="detail">
+        <% statuses.forEach(st => { %>
+          <button type="submit" name="status" value="<%= st %>"
+            class="px-3 py-2 rounded-lg text-sm capitalize transition <%= b.status === st ? 'bg-neutral-900 text-white' : 'bg-neutral-50 text-neutral-700 hover:bg-neutral-100' %>"
+            <%= b.status === st ? 'aria-pressed=true' : '' %>><%= st %></button>
+        <% }); %>
+      </form>
+    </div>
+
+    <div class="bg-white rounded-xl p-6">
+      <h2 class="font-medium mb-1">Private notes</h2>
+      <p class="text-neutral-400 text-xs mb-3">Only you see these.</p>
+      <form method="POST" action="/admin/bookings/<%= b.id %>/notes">
+        <textarea name="notes" rows="6" class="w-full bg-neutral-50 border-0 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500" placeholder="Called 11/12, waiting to hear back from the activities director"><%= b.notes || '' %></textarea>
+        <button type="submit" class="mt-2 w-full bg-neutral-900 text-white px-4 py-2 rounded-lg text-sm hover:bg-neutral-800 transition">Save notes</button>
+      </form>
+    </div>
+
+    <form method="POST" action="/admin/bookings/<%= b.id %>/unread">
+      <button type="submit" class="text-sm text-neutral-500 hover:text-neutral-900 underline">Mark as unread</button>
+    </form>
+  </div>
+</div>
+
+<script>
+document.querySelectorAll('.copy-btn').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const original = btn.textContent;
+    try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = 'Copied'; }
+    catch (e) { btn.textContent = btn.dataset.copy; }
+    setTimeout(() => { btn.textContent = original; }, 1800);
+  });
+});
+</script>
+
+<%- include('../partials/admin-footer') %>

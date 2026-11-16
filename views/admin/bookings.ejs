@@ -1,41 +1,62 @@
 <%- include('../partials/admin-header') %>
+<%
+  const fmtDate = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Los_Angeles' }); };
+  const ago = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const m = Math.round((Date.now() - d) / 60000); if (m < 60) return m <= 1 ? 'just now' : m + ' min ago'; const h = Math.round(m / 60); if (h < 24) return h + 'h ago'; const days = Math.round(h / 24); return days < 14 ? days + 'd ago' : fmtDate(iso); };
+  const visitDate = (v) => { if (!v) return 'No date given'; if (v === 'Flexible') return 'Flexible date'; return fmtDate(v + 'T12:00:00'); };
+  const badge = { pending: 'bg-amber-50 text-amber-700', confirmed: 'bg-emerald-50 text-emerald-700', completed: 'bg-sky-50 text-sky-700', declined: 'bg-neutral-100 text-neutral-500' };
+  const tabs = [['all', 'All'], ['new', 'New'], ['pending', 'Pending'], ['confirmed', 'Confirmed'], ['completed', 'Completed'], ['declined', 'Declined']];
+%>
 
-<h1 class="text-2xl font-light mb-8">Bookings</h1>
+<div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-light">Booking requests</h1>
+    <p class="text-neutral-500 text-sm mt-1">Newest first. Open a request to read the full message and reply.</p>
+  </div>
+</div>
+
+<div class="flex gap-2 overflow-x-auto pb-2 mb-6 -mx-1 px-1">
+  <% tabs.forEach(([key, label]) => { const active = filter === key; %>
+    <a href="/admin/bookings<%= key === 'all' ? '' : '?filter=' + key %>"
+       class="shrink-0 px-4 py-2 rounded-full text-sm transition <%= active ? 'bg-neutral-900 text-white' : 'bg-white text-neutral-600 hover:bg-neutral-100' %>">
+      <%= label %> <span class="<%= active ? 'text-neutral-400' : 'text-neutral-400' %> ml-1"><%= counts[key] || 0 %></span>
+    </a>
+  <% }); %>
+</div>
 
 <% if (bookings.length === 0) { %>
   <div class="bg-white rounded-xl p-12 text-center">
-    <p class="text-neutral-400">No booking requests yet</p>
+    <% if (filter === 'all') { %>
+      <p class="text-neutral-600 font-medium">No booking requests yet</p>
+      <p class="text-neutral-400 text-sm mt-1">Requests from the Book a Visit page will show up here and in your email.</p>
+    <% } else { %>
+      <p class="text-neutral-600 font-medium">Nothing in this view</p>
+      <p class="text-neutral-400 text-sm mt-1"><a href="/admin/bookings" class="underline">See all requests</a></p>
+    <% } %>
   </div>
 <% } else { %>
-  <div class="space-y-4">
-    <% bookings.slice().reverse().forEach(b => { %>
-      <div class="bg-white rounded-xl p-5">
-        <div class="flex justify-between items-start mb-3">
-          <div>
-            <h3 class="font-medium"><%= b.organization %></h3>
-            <p class="text-neutral-400 text-sm"><%= b.type %> · <%= b.attendees ? b.attendees + ' attendees' : '' %></p>
+  <div class="bg-white rounded-xl divide-y divide-neutral-100 overflow-hidden">
+    <% bookings.forEach(b => { const unread = !b.read_at; %>
+      <a href="/admin/bookings/<%= b.id %>" class="block px-5 py-4 hover:bg-neutral-50 transition <%= unread ? 'bg-amber-50/40' : '' %>">
+        <div class="flex items-start gap-3">
+          <span class="mt-2 w-2 h-2 rounded-full shrink-0 <%= unread ? 'bg-amber-400' : 'bg-transparent' %>" aria-hidden="true"></span>
+          <div class="flex-1 min-w-0">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p class="truncate <%= unread ? 'font-semibold text-neutral-900' : 'font-medium text-neutral-700' %>">
+                <%= b.organization || '(no organization)' %>
+                <% if (unread) { %><span class="sr-only">(unread)</span><% } %>
+              </p>
+              <p class="text-xs text-neutral-400 shrink-0"><%= ago(b.created_at) %></p>
+            </div>
+            <p class="text-sm text-neutral-500 mt-0.5">
+              <%= b.type %>, <%= b.contact %><% if (b.attendees) { %>, <%= b.attendees %> people<% } %>, <%= visitDate(b.date) %>
+            </p>
+            <% if (b.message) { %>
+              <p class="text-sm text-neutral-600 mt-2 line-clamp-2"><%= b.message %></p>
+            <% } %>
           </div>
-          <span class="px-3 py-1 rounded-full text-xs <%= b.status === 'pending' ? 'bg-amber-50 text-amber-600' : b.status === 'confirmed' ? 'bg-emerald-50 text-emerald-600' : 'bg-neutral-100 text-neutral-500' %>"><%= b.status %></span>
+          <span class="shrink-0 px-2.5 py-1 rounded-full text-xs capitalize <%= badge[b.status] || badge.declined %>"><%= b.status %></span>
         </div>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm mb-3">
-          <div><span class="text-neutral-400">Contact:</span> <%= b.contact %></div>
-          <div><span class="text-neutral-400">Email:</span> <%= b.email %></div>
-          <div><span class="text-neutral-400">Phone:</span> <%= b.phone || '-' %></div>
-          <div><span class="text-neutral-400">Date:</span> <%= b.date %></div>
-        </div>
-        <% if (b.message) { %>
-          <p class="text-sm text-neutral-600 bg-neutral-50 p-3 rounded-lg mb-3"><%= b.message %></p>
-        <% } %>
-        <form method="POST" action="/admin/bookings/<%= b.id %>/status" class="flex gap-2">
-          <select name="status" class="bg-neutral-50 border-0 rounded-lg px-3 py-2 text-sm">
-            <option value="pending" <%= b.status === 'pending' ? 'selected' : '' %>>Pending</option>
-            <option value="confirmed" <%= b.status === 'confirmed' ? 'selected' : '' %>>Confirmed</option>
-            <option value="declined" <%= b.status === 'declined' ? 'selected' : '' %>>Declined</option>
-            <option value="completed" <%= b.status === 'completed' ? 'selected' : '' %>>Completed</option>
-          </select>
-          <button type="submit" class="bg-neutral-900 text-white px-4 py-2 rounded-lg text-sm hover:bg-neutral-800 transition">Update</button>
-        </form>
-      </div>
+      </a>
     <% }); %>
   </div>
 <% } %>

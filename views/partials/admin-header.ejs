@@ -14,7 +14,7 @@
       <a href="/admin" class="font-medium">🛠️ Sanctuary CMS</a>
       <div class="flex gap-6 items-center text-sm">
         <a href="/admin/animals" class="text-neutral-300 hover:text-white transition">Animals</a>
-        <a href="/admin/bookings" class="text-neutral-300 hover:text-white transition">Bookings</a>
+        <a href="/admin/bookings" class="text-neutral-300 hover:text-white transition inline-flex items-center gap-1.5">Bookings<% if (typeof newBookingCount !== 'undefined' && newBookingCount > 0) { %><span class="bg-amber-400 text-neutral-900 text-xs font-semibold min-w-5 h-5 px-1.5 rounded-full inline-flex items-center justify-center" title="<%= newBookingCount %> unread"><%= newBookingCount %></span><% } %></a>
         <a href="/admin/settings" class="text-neutral-300 hover:text-white transition">Settings</a>
         <a href="/" target="_blank" class="bg-emerald-600 px-4 py-2 rounded-lg hover:bg-emerald-700 transition">View Site →</a>
       </div>

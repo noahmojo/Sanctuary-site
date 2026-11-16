@@ -1,124 +1,220 @@
 <%- include('../partials/header', { settings, title: 'Book a Visit' }) %>
+<%
+  const typeInfo = {
+    'School': 'Classrooms, assemblies, science days',
+    'Nursing Home': 'Assisted living and memory care',
+    'Hospital': 'Patients, families, and staff',
+    'Private Event': 'Birthdays and celebrations',
+    'Corporate': 'Team days and company events',
+    'Other': 'Tell us what you have in mind'
+  };
+  const sizes = ['Under 10', '10 to 25', '25 to 50', '50 to 100', 'More than 100', 'Not sure yet'];
+  const pics = (typeof animals !== 'undefined' ? animals : []).filter(a => a.photos && a.photos[0]);
+%>
+<style>
+  .book-hero h1 { letter-spacing: -0.02em; }
+  .visit-card input:focus-visible + div { outline: 2px solid #059669; outline-offset: 2px; }
+  .field { width: 100%; background: #f5f5f4; border: 1px solid transparent; border-radius: 0.6rem; padding: 0.7rem 0.9rem; font-size: 0.95rem; transition: border-color .15s, background .15s; }
+  .field:focus { outline: none; background: #fff; border-color: #059669; box-shadow: 0 0 0 3px rgba(5,150,105,.15); }
+  .field:disabled { opacity: .45; }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+</style>
 
-<section class="py-16">
-  <div class="max-w-4xl mx-auto px-6">
-    <div class="text-center mb-10">
-      <h1 class="text-4xl font-light mb-4">Book a Visit</h1>
-      <p class="text-neutral-500 leading-relaxed max-w-xl mx-auto">We bring our alpacas and sheep to schools, nursing homes, and events throughout El Dorado County. We schedule 1-2 visits each month.</p>
+<!-- Hero -->
+<section class="book-hero">
+  <div class="max-w-6xl mx-auto px-6 pt-12 pb-14 md:pt-16 md:pb-20 grid md:grid-cols-2 gap-10 md:gap-14 items-center">
+    <div class="order-2 md:order-1">
+      <h1 class="text-4xl md:text-5xl font-light leading-tight text-neutral-900">We’ll bring the alpacas to you</h1>
+      <p class="mt-5 text-lg text-neutral-600 leading-relaxed max-w-lg">
+        Our alpacas and sheep visit schools, nursing homes, hospitals, and events throughout El Dorado County. Many of our residents are gentle seniors who are wonderful with kids and elders alike.
+      </p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a href="#request" class="bg-emerald-600 text-white px-6 py-3 rounded-full font-medium hover:bg-emerald-700 transition">Request a visit</a>
+        <a href="/animals" class="px-6 py-3 rounded-full font-medium text-neutral-700 border border-neutral-200 hover:border-neutral-400 transition">Meet the animals</a>
+      </div>
+      <p class="mt-6 text-sm text-neutral-500">We schedule one or two visits a month, so earlier requests have the best chance.</p>
     </div>
-    
-    <% if (success) { %>
-      <div class="bg-emerald-50 text-emerald-700 px-6 py-4 rounded-xl mb-8 text-center">
-        Thank you! We'll be in touch within 24-48 hours.
-      </div>
-    <% } %>
-    
-    <div id="visit-types" class="grid md:grid-cols-3 gap-4 mb-8">
-      <button type="button" class="visit-tile group border-2 border-neutral-100 rounded-xl p-6 text-center hover:border-neutral-300 transition" data-type="School">
-        <p class="text-3xl mb-3">🏫</p>
-        <p class="font-medium">School</p>
-        <p class="text-sm text-neutral-400">Educational visits</p>
-      </button>
-      <button type="button" class="visit-tile group border-2 border-neutral-100 rounded-xl p-6 text-center hover:border-neutral-300 transition" data-type="Nursing Home">
-        <p class="text-3xl mb-3">🏥</p>
-        <p class="font-medium">Nursing Home</p>
-        <p class="text-sm text-neutral-400">Assisted living</p>
-      </button>
-      <button type="button" class="visit-tile group border-2 border-neutral-100 rounded-xl p-6 text-center hover:border-neutral-300 transition" data-type="Hospital">
-        <p class="text-3xl mb-3">⚕️</p>
-        <p class="font-medium">Hospital</p>
-        <p class="text-sm text-neutral-400">Medical facility</p>
-      </button>
-      <button type="button" class="visit-tile group border-2 border-neutral-100 rounded-xl p-6 text-center hover:border-neutral-300 transition" data-type="Private Event">
-        <p class="text-3xl mb-3">🎉</p>
-        <p class="font-medium">Private Event</p>
-        <p class="text-sm text-neutral-400">Parties & celebrations</p>
-      </button>
-      <button type="button" class="visit-tile group border-2 border-neutral-100 rounded-xl p-6 text-center hover:border-neutral-300 transition" data-type="Corporate">
-        <p class="text-3xl mb-3">🏢</p>
-        <p class="font-medium">Corporate</p>
-        <p class="text-sm text-neutral-400">Team building</p>
-      </button>
-      <button type="button" class="visit-tile group border-2 border-neutral-100 rounded-xl p-6 text-center hover:border-neutral-300 transition" data-type="Other">
-        <p class="text-3xl mb-3">✨</p>
-        <p class="font-medium">Other</p>
-        <p class="text-sm text-neutral-400">Something else</p>
-      </button>
+
+    <div class="order-1 md:order-2">
+      <% if (pics.length >= 3) { %>
+        <div class="grid grid-cols-5 grid-rows-2 gap-3 h-72 md:h-[26rem]">
+          <figure class="col-span-3 row-span-2 relative rounded-2xl overflow-hidden bg-neutral-100">
+            <img src="<%= pics[0].photos[0] %>" alt="<%= pics[0].name %>" class="w-full h-full object-cover">
+            <figcaption class="absolute left-3 bottom-3 bg-white/90 backdrop-blur px-3 py-1 rounded-full text-sm text-neutral-800"><%= pics[0].name %></figcaption>
+          </figure>
+          <% [pics[1], pics[2]].forEach(a => { %>
+            <figure class="col-span-2 relative rounded-2xl overflow-hidden bg-neutral-100">
+              <img src="<%= a.photos[0] %>" alt="<%= a.name %>" class="w-full h-full object-cover">
+              <figcaption class="absolute left-2 bottom-2 bg-white/90 backdrop-blur px-2.5 py-0.5 rounded-full text-xs text-neutral-800"><%= a.name %></figcaption>
+            </figure>
+          <% }); %>
+        </div>
+      <% } else if (pics.length > 0 || settings.heroImage) { const src = pics.length ? pics[0].photos[0] : settings.heroImage; %>
+        <figure class="relative rounded-2xl overflow-hidden bg-neutral-100 h-72 md:h-[26rem]">
+          <img src="<%= src %>" alt="<%= pics.length ? pics[0].name : settings.siteName %>" class="w-full h-full object-cover">
+          <% if (pics.length) { %><figcaption class="absolute left-3 bottom-3 bg-white/90 px-3 py-1 rounded-full text-sm"><%= pics[0].name %></figcaption><% } %>
+        </figure>
+      <% } else { %>
+        <div class="rounded-2xl bg-emerald-50 h-72 md:h-[26rem] flex items-center justify-center text-7xl" aria-hidden="true">🦙</div>
+      <% } %>
     </div>
-    
-    <form id="booking-form" method="POST" action="/book" class="hidden bg-white rounded-2xl border border-neutral-100 p-8 space-y-5">
-      <input type="hidden" name="type" id="visit-type">
-      
-      <div id="selected-type" class="text-center pb-5 border-b border-neutral-100">
-        <span class="inline-block bg-emerald-50 text-emerald-700 px-4 py-1.5 rounded-full text-sm font-medium"></span>
-      </div>
-      
-      <div class="grid md:grid-cols-2 gap-5">
-        <div>
-          <label class="block text-sm font-medium mb-1.5">Organization Name *</label>
-          <input type="text" name="organization" required class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm">
+  </div>
+</section>
+
+<!-- How it works (a real sequence) -->
+<section class="border-y border-neutral-100 bg-neutral-50">
+  <div class="max-w-6xl mx-auto px-6 py-12">
+    <h2 class="text-xl font-medium text-neutral-900 mb-8">How booking works</h2>
+    <ol class="grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
+      <li>
+        <p class="text-emerald-700 font-semibold">1</p>
+        <p class="font-medium mt-1">Send a request</p>
+        <p class="text-sm text-neutral-500 mt-1 leading-relaxed">Tell us who the visit is for and when works for you. It takes about two minutes.</p>
+      </li>
+      <li>
+        <p class="text-emerald-700 font-semibold">2</p>
+        <p class="font-medium mt-1">We get back to you</p>
+        <p class="text-sm text-neutral-500 mt-1 leading-relaxed">Usually within 24 to 48 hours, by email or phone.</p>
+      </li>
+      <li>
+        <p class="text-emerald-700 font-semibold">3</p>
+        <p class="font-medium mt-1">We plan it together</p>
+        <p class="text-sm text-neutral-500 mt-1 leading-relaxed">Date, location, group size, and which animals are the best fit.</p>
+      </li>
+      <li>
+        <p class="text-emerald-700 font-semibold">4</p>
+        <p class="font-medium mt-1">The animals arrive</p>
+        <p class="text-sm text-neutral-500 mt-1 leading-relaxed">Plenty of time for petting, photos, and questions.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- Request -->
+<section id="request" class="scroll-mt-6">
+  <div class="max-w-6xl mx-auto px-6 py-14 md:py-20 grid lg:grid-cols-3 gap-10">
+    <aside class="lg:col-span-1">
+      <h2 class="text-3xl font-light text-neutral-900">Request a visit</h2>
+      <p class="mt-3 text-neutral-600 leading-relaxed">No commitment. Send what you know now and we’ll work out the details with you.</p>
+      <% if (settings.email || settings.phone) { %>
+        <div class="mt-8 text-sm text-neutral-600 space-y-1">
+          <p class="font-medium text-neutral-900">Rather talk first?</p>
+          <% if (settings.phone) { %><p><a href="tel:<%= String(settings.phone).replace(/[^0-9+]/g, '') %>" class="underline decoration-neutral-300 hover:decoration-neutral-900"><%= settings.phone %></a></p><% } %>
+          <% if (settings.email) { %><p><a href="mailto:<%= settings.email %>" class="underline decoration-neutral-300 hover:decoration-neutral-900 break-all"><%= settings.email %></a></p><% } %>
         </div>
-        <div>
-          <label class="block text-sm font-medium mb-1.5">Contact Person *</label>
-          <input type="text" name="contact" required class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm">
+      <% } %>
+    </aside>
+
+    <div class="lg:col-span-2">
+      <% if (success) { %>
+        <div class="rounded-2xl bg-emerald-50 p-8 md:p-10" role="status">
+          <p class="text-4xl" aria-hidden="true">🦙</p>
+          <h3 class="text-2xl font-light text-neutral-900 mt-4">Request sent. Thank you!</h3>
+          <p class="mt-3 text-neutral-700 leading-relaxed max-w-lg">We’ve emailed you a copy and will get back to you within 24 to 48 hours. While you wait, say hi to the herd.</p>
+          <div class="mt-6 flex flex-wrap gap-3">
+            <a href="/animals" class="bg-emerald-600 text-white px-5 py-2.5 rounded-full text-sm font-medium hover:bg-emerald-700 transition">Meet the animals</a>
+            <a href="/donate" class="bg-white text-neutral-800 px-5 py-2.5 rounded-full text-sm font-medium hover:bg-neutral-100 transition">$25 feeds an alpaca for a month</a>
+          </div>
+          <a href="/book#request" class="inline-block mt-6 text-sm text-neutral-500 underline">Send another request</a>
         </div>
-      </div>
-      
-      <div class="grid md:grid-cols-2 gap-5">
-        <div>
-          <label class="block text-sm font-medium mb-1.5">Email *</label>
-          <input type="email" name="email" required class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm">
-        </div>
-        <div>
-          <label class="block text-sm font-medium mb-1.5">Phone</label>
-          <input type="tel" name="phone" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm">
-        </div>
-      </div>
-      
-      <div class="grid md:grid-cols-2 gap-5">
-        <div>
-          <label class="block text-sm font-medium mb-1.5">Preferred Date</label>
-          <input type="date" name="date" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm">
-        </div>
-        <div>
-          <label class="block text-sm font-medium mb-1.5">Expected Attendees</label>
-          <input type="text" name="attendees" placeholder="e.g., 20-30" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm">
-        </div>
-      </div>
-      
-      <div>
-        <label class="block text-sm font-medium mb-1.5">Tell us about your event</label>
-        <textarea name="message" rows="3" class="w-full bg-neutral-50 border-0 rounded-lg px-4 py-2.5 text-sm resize-none" placeholder="Venue, audience, special requests..."></textarea>
-      </div>
-      
-      <div class="pt-4">
-        <button type="submit" class="w-full bg-emerald-600 text-white py-3 rounded-lg text-sm font-medium hover:bg-emerald-700 transition">Submit Request</button>
-      </div>
-    </form>
-    
-    <p class="text-center text-neutral-400 text-sm mt-8">We typically respond within 24-48 hours</p>
+      <% } else { %>
+        <% if (error) { %>
+          <div class="bg-red-50 text-red-700 px-5 py-4 rounded-xl mb-6 text-sm" role="alert">
+            <%= error === 'save' ? 'Your request didn’t go through. Please try again, or contact us directly.' : 'Please add your organization, your name, and a valid email address.' %>
+          </div>
+        <% } %>
+
+        <form id="booking-form" method="POST" action="/book" class="space-y-10">
+          <!-- Honeypot: hidden from people, catches spam bots -->
+          <div class="absolute -left-[9999px]" aria-hidden="true">
+            <label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+          </div>
+
+          <fieldset>
+            <legend class="font-medium text-neutral-900 mb-4">Who is the visit for?</legend>
+            <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+              <% visitTypes.forEach((t, i) => { const checked = preselect ? preselect === t : i === 0; %>
+                <label class="visit-card block cursor-pointer">
+                  <input type="radio" name="type" value="<%= t %>" class="peer sr-only" <%= checked ? 'checked' : '' %> required>
+                  <div class="h-full rounded-xl border-2 border-neutral-100 px-4 py-3.5 transition hover:border-neutral-300 peer-checked:border-emerald-600 peer-checked:bg-emerald-50/60">
+                    <p class="font-medium text-neutral-900"><%= t %></p>
+                    <p class="text-sm text-neutral-500 mt-0.5"><%= typeInfo[t] %></p>
+                  </div>
+                </label>
+              <% }); %>
+            </div>
+          </fieldset>
+
+          <fieldset class="grid md:grid-cols-2 gap-5">
+            <legend class="font-medium text-neutral-900 mb-4 md:col-span-2">Your details</legend>
+            <div>
+              <label for="f-org" class="block text-sm text-neutral-700 mb-1.5">Organization or event name</label>
+              <input id="f-org" type="text" name="organization" required maxlength="200" autocomplete="organization" class="field">
+            </div>
+            <div>
+              <label for="f-contact" class="block text-sm text-neutral-700 mb-1.5">Your name</label>
+              <input id="f-contact" type="text" name="contact" required maxlength="200" autocomplete="name" class="field">
+            </div>
+            <div>
+              <label for="f-email" class="block text-sm text-neutral-700 mb-1.5">Email</label>
+              <input id="f-email" type="email" name="email" required maxlength="200" autocomplete="email" class="field">
+            </div>
+            <div>
+              <label for="f-phone" class="block text-sm text-neutral-700 mb-1.5">Phone <span class="text-neutral-400">(optional)</span></label>
+              <input id="f-phone" type="tel" name="phone" maxlength="50" autocomplete="tel" class="field">
+            </div>
+          </fieldset>
+
+          <fieldset class="grid md:grid-cols-2 gap-5">
+            <legend class="font-medium text-neutral-900 mb-4 md:col-span-2">When and how many</legend>
+            <div>
+              <label for="f-date" class="block text-sm text-neutral-700 mb-1.5">Preferred date</label>
+              <input id="f-date" type="date" name="date" class="field">
+              <label class="mt-2 inline-flex items-center gap-2 text-sm text-neutral-600 cursor-pointer">
+                <input id="f-flexible" type="checkbox" name="flexible" value="1" class="w-4 h-4 accent-emerald-600">
+                My dates are flexible
+              </label>
+            </div>
+            <div>
+              <label for="f-size" class="block text-sm text-neutral-700 mb-1.5">Group size</label>
+              <select id="f-size" name="attendees" class="field">
+                <option value="">Choose one</option>
+                <% sizes.forEach(s => { %><option value="<%= s %>"><%= s %></option><% }); %>
+              </select>
+            </div>
+          </fieldset>
+
+          <div>
+            <label for="f-msg" class="block font-medium text-neutral-900 mb-1.5">Anything else we should know?</label>
+            <p class="text-sm text-neutral-500 mb-3">Location, indoor or outdoor space, accessibility needs, or what you’re celebrating.</p>
+            <textarea id="f-msg" name="message" rows="5" maxlength="5000" class="field resize-y"></textarea>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+            <button type="submit" id="f-submit" class="bg-emerald-600 text-white px-8 py-3.5 rounded-full font-medium hover:bg-emerald-700 transition disabled:opacity-60">Send request</button>
+            <p class="text-sm text-neutral-500">We’ll email you a copy right away.</p>
+          </div>
+        </form>
+      <% } %>
+    </div>
   </div>
 </section>
 
 <script>
-document.querySelectorAll('.visit-tile').forEach(tile => {
-  tile.addEventListener('click', function() {
-    const type = this.dataset.type;
-    document.getElementById('visit-type').value = type;
-    document.querySelector('#selected-type span').textContent = type;
-    
-    document.querySelectorAll('.visit-tile').forEach(t => {
-      t.classList.remove('border-neutral-900', 'bg-neutral-50');
-      t.classList.add('border-neutral-100');
-    });
-    this.classList.remove('border-neutral-100');
-    this.classList.add('border-neutral-900', 'bg-neutral-50');
-    
-    const form = document.getElementById('booking-form');
-    form.classList.remove('hidden');
-    setTimeout(() => form.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+(function () {
+  const flex = document.getElementById('f-flexible');
+  const date = document.getElementById('f-date');
+  if (flex && date) {
+    const today = new Date(); today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
+    date.min = today.toISOString().slice(0, 10);
+    flex.addEventListener('change', () => { date.disabled = flex.checked; if (flex.checked) date.value = ''; });
+  }
+  const form = document.getElementById('booking-form');
+  if (form) form.addEventListener('submit', () => {
+    const btn = document.getElementById('f-submit');
+    btn.disabled = true; btn.textContent = 'Sending...';
   });
-});
+})();
 </script>
 
 <%- include('../partials/footer', { settings }) %>

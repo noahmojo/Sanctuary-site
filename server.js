@@ -59,6 +59,30 @@ function requireAdmin(req, res, next) {
   res.redirect('/admin/login');
 }
 
+// Escape visitor-typed text before putting it into email HTML
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function safeBooking(b) {
+  const out = {};
+  for (const k of Object.keys(b)) out[k] = escapeHtml(b[k]);
+  return out;
+}
+
+// Unread booking count for the admin nav badge
+app.use('/admin', async (req, res, next) => {
+  res.locals.newBookingCount = 0;
+  if (req.session.isAdmin) {
+    try {
+      const r = await pool.query('SELECT COUNT(*) FROM bookings WHERE read_at IS NULL');
+      res.locals.newBookingCount = parseInt(r.rows[0].count, 10) || 0;
+    } catch (e) {}
+  }
+  next();
+});
+
 async function sendWelcomeEmail(email) {
   try {
     await resend.emails.send({
@@ -116,6 +140,7 @@ async function sendWelcomeEmail(email) {
 }
 
 async function sendBookingConfirmation(booking) {
+  booking = safeBooking(booking);
   try {
     await resend.emails.send({
       from: 'Sierra Alpaca Sanctuary <hello@sierraalpacas.org>',
@@ -170,11 +195,14 @@ async function sendBookingConfirmation(booking) {
 }
 
 async function sendBookingNotification(booking) {
+  const raw = booking;
+  booking = safeBooking(booking);
   try {
     await resend.emails.send({
       from: 'Sierra Alpaca Sanctuary <hello@sierraalpacas.org>',
       to: 'noah@sierraalpacas.org',
-      subject: `New ${booking.type} Visit Request`,
+      reply_to: raw.email,
+      subject: `New visit request: ${raw.organization} (${raw.type})`,
       html: `
         <div style="font-family: sans-serif; max-width: 600px;">
           <h2 style="color: #059669;">New Booking Request</h2>
@@ -188,7 +216,7 @@ async function sendBookingNotification(booking) {
             <tr><td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb;"><strong>Attendees:</strong></td><td style="padding: 8px 0; border-bottom: 1px solid #e5e7eb;">${booking.attendees || 'TBD'}</td></tr>
             <tr><td style="padding: 8px 0;"><strong>Message:</strong></td><td style="padding: 8px 0;">${booking.message || 'None'}</td></tr>
           </table>
-          <p style="margin-top: 24px;"><a href="https://www.sierraalpacas.org/admin/bookings" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px;">View in Admin</a></p>
+          <p style="margin-top: 24px;"><a href="https://www.sierraalpacas.org/admin/bookings/${booking.id}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px;">View in Admin</a></p>
         </div>
       `
     });
@@ -755,6 +783,19 @@ function generateResponse(animal, msg) {
     await pool.query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS logo TEXT`);
   } catch (e) {}
 
+  try {
+    // Booking inbox fields. Additive only.
+    await pool.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS notes TEXT`);
+    const hadReadAt = (await pool.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name = 'bookings' AND column_name = 'read_at'`
+    )).rows.length > 0;
+    await pool.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS read_at TEXT`);
+    if (!hadReadAt) {
+      // One time: bookings already handled count as read. Pending ones stay New.
+      await pool.query(`UPDATE bookings SET read_at = $1 WHERE status <> 'pending'`, [new Date().toISOString()]);
+    }
+  } catch (e) { console.error('Booking inbox columns migration failed:', e.message); }
+
   const settingsCheck = await pool.query('SELECT * FROM settings WHERE id = 1');
   if (settingsCheck.rows.length === 0) {
     await pool.query(`
@@ -911,28 +952,57 @@ Rules:
   res.json({ response, suggestions: chatEngine.suggestions(animal, state, settings) });
 });
 
+const VISIT_TYPES = ['School', 'Nursing Home', 'Hospital', 'Private Event', 'Corporate', 'Other'];
+
 app.get('/book', async (req, res) => {
-  const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
-  res.render('public/book', { settings, success: req.query.success });
+  try {
+    const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
+    const withPhotos = (await pool.query(
+      `SELECT * FROM animals WHERE array_length(photos, 1) > 0 ORDER BY featured DESC NULLS LAST, name`
+    )).rows.map(formatAnimal);
+    const preselect = VISIT_TYPES.includes(req.query.type) ? req.query.type : '';
+    res.render('public/book', {
+      settings, success: req.query.success, error: req.query.error,
+      animals: withPhotos.slice(0, 3), visitTypes: VISIT_TYPES, preselect
+    });
+  } catch (e) {
+    console.error('Book page failed:', e);
+    res.status(500).send('Something went wrong loading this page. Please try again.');
+  }
 });
 
 app.post('/book', async (req, res) => {
+  // Honeypot: real people never fill the hidden "website" field
+  if (req.body.website) return res.redirect('/book?success=1');
+
+  const clean = (v, max) => String(v || '').trim().slice(0, max);
   const booking = {
-    id: uuidv4(), type: req.body.type, organization: req.body.organization, contact: req.body.contact,
-    email: req.body.email, phone: req.body.phone, date: req.body.date, attendees: req.body.attendees,
-    message: req.body.message, created_at: new Date().toISOString(), status: 'pending'
+    id: uuidv4(), type: VISIT_TYPES.includes(req.body.type) ? req.body.type : 'Other',
+    organization: clean(req.body.organization, 200), contact: clean(req.body.contact, 200),
+    email: clean(req.body.email, 200), phone: clean(req.body.phone, 50),
+    date: req.body.flexible ? 'Flexible' : clean(req.body.date, 50),
+    attendees: clean(req.body.attendees, 50), message: clean(req.body.message, 5000),
+    created_at: new Date().toISOString(), status: 'pending'
   };
-  await pool.query(
-    'INSERT INTO bookings (id, type, organization, contact, email, phone, date, attendees, message, created_at, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-    [booking.id, booking.type, booking.organization, booking.contact, booking.email, booking.phone, booking.date, booking.attendees, booking.message, booking.created_at, booking.status]
-  );
+  if (!booking.organization || !booking.contact || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(booking.email)) {
+    return res.redirect('/book?error=missing&type=' + encodeURIComponent(booking.type) + '#request');
+  }
+  try {
+    await pool.query(
+      'INSERT INTO bookings (id, type, organization, contact, email, phone, date, attendees, message, created_at, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [booking.id, booking.type, booking.organization, booking.contact, booking.email, booking.phone, booking.date, booking.attendees, booking.message, booking.created_at, booking.status]
+    );
+  } catch (e) {
+    console.error('Booking save failed:', e);
+    return res.redirect('/book?error=save#request');
+  }
   await sendBookingConfirmation(booking);
   await sendBookingNotification(booking);
   try {
     await pool.query('INSERT INTO subscribers (id, email, source, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT (email) DO NOTHING',
       [uuidv4(), booking.email, 'booking', new Date().toISOString()]);
   } catch (e) {}
-  res.redirect('/book?success=1');
+  res.redirect('/book?success=1#request');
 });
 
 app.get('/donate', async (req, res) => {
@@ -1113,10 +1183,11 @@ app.get('/admin', requireAdmin, async (req, res) => {
   const animals = (await pool.query('SELECT * FROM animals')).rows.map(formatAnimal);
   const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
   const bookings = (await pool.query('SELECT * FROM bookings ORDER BY created_at DESC LIMIT 5')).rows;
+  const pendingBookings = parseInt((await pool.query(`SELECT COUNT(*) FROM bookings WHERE status = 'pending'`)).rows[0].count, 10) || 0;
   const orders = (await pool.query('SELECT * FROM orders ORDER BY created_at DESC LIMIT 5')).rows.map(formatOrder);
   const products = (await pool.query('SELECT * FROM products')).rows.map(formatProduct);
   const subscribers = (await pool.query('SELECT COUNT(*) FROM subscribers')).rows[0].count;
-  res.render('admin/dashboard', { animals, settings, bookings, orders, products, subscribers });
+  res.render('admin/dashboard', { animals, settings, bookings, pendingBookings, orders, products, subscribers });
 });
 
 app.get('/admin/animals', requireAdmin, async (req, res) => {
@@ -1158,13 +1229,64 @@ app.post('/admin/animals/:id/delete', requireAdmin, async (req, res) => {
   res.redirect('/admin/animals');
 });
 
+const BOOKING_STATUSES = ['pending', 'confirmed', 'completed', 'declined'];
+
 app.get('/admin/bookings', requireAdmin, async (req, res) => {
-  const bookings = (await pool.query('SELECT * FROM bookings ORDER BY created_at DESC')).rows;
-  res.render('admin/bookings', { bookings });
+  try {
+    const all = (await pool.query('SELECT * FROM bookings ORDER BY created_at DESC')).rows;
+    const filter = req.query.filter || 'all';
+    const counts = { all: all.length, new: all.filter(b => !b.read_at).length };
+    BOOKING_STATUSES.forEach(st => { counts[st] = all.filter(b => b.status === st).length; });
+    let bookings = all;
+    if (filter === 'new') bookings = all.filter(b => !b.read_at);
+    else if (BOOKING_STATUSES.includes(filter)) bookings = all.filter(b => b.status === filter);
+    res.render('admin/bookings', { bookings, filter, counts, statuses: BOOKING_STATUSES });
+  } catch (e) {
+    console.error('Admin bookings failed:', e);
+    res.status(500).send('Could not load bookings.');
+  }
+});
+
+app.get('/admin/bookings/:id', requireAdmin, async (req, res) => {
+  try {
+    const r = await pool.query('SELECT * FROM bookings WHERE id = $1', [req.params.id]);
+    if (!r.rows.length) return res.redirect('/admin/bookings');
+    const booking = r.rows[0];
+    if (!booking.read_at) {
+      booking.read_at = new Date().toISOString();
+      await pool.query('UPDATE bookings SET read_at = $1 WHERE id = $2', [booking.read_at, booking.id]);
+      res.locals.newBookingCount = Math.max(0, (res.locals.newBookingCount || 1) - 1);
+    }
+    const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
+    res.render('admin/booking-detail', { booking, statuses: BOOKING_STATUSES, settings, saved: req.query.saved });
+  } catch (e) {
+    console.error('Admin booking detail failed:', e);
+    res.status(500).send('Could not load this booking.');
+  }
 });
 
 app.post('/admin/bookings/:id/status', requireAdmin, async (req, res) => {
-  await pool.query('UPDATE bookings SET status = $1 WHERE id = $2', [req.body.status, req.params.id]);
+  try {
+    if (BOOKING_STATUSES.includes(req.body.status)) {
+      await pool.query('UPDATE bookings SET status = $1, read_at = COALESCE(read_at, $3) WHERE id = $2',
+        [req.body.status, req.params.id, new Date().toISOString()]);
+    }
+  } catch (e) { console.error('Booking status update failed:', e); }
+  if (req.body.back === 'detail') return res.redirect('/admin/bookings/' + encodeURIComponent(req.params.id) + '?saved=1');
+  res.redirect('/admin/bookings' + (req.body.filter ? '?filter=' + encodeURIComponent(req.body.filter) : ''));
+});
+
+app.post('/admin/bookings/:id/notes', requireAdmin, async (req, res) => {
+  try {
+    await pool.query('UPDATE bookings SET notes = $1 WHERE id = $2', [String(req.body.notes || '').slice(0, 10000), req.params.id]);
+  } catch (e) { console.error('Booking notes update failed:', e); }
+  res.redirect('/admin/bookings/' + encodeURIComponent(req.params.id) + '?saved=1');
+});
+
+app.post('/admin/bookings/:id/unread', requireAdmin, async (req, res) => {
+  try {
+    await pool.query('UPDATE bookings SET read_at = NULL WHERE id = $1', [req.params.id]);
+  } catch (e) { console.error('Booking mark unread failed:', e); }
   res.redirect('/admin/bookings');
 });
 

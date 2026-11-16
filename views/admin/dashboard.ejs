@@ -5,7 +5,7 @@
 <div class="grid md:grid-cols-4 gap-4 mb-8">
   <div class="bg-white rounded-xl p-6"><p class="text-3xl font-light"><%= animals.length %></p><p class="text-neutral-400 text-sm">Animals</p></div>
   <div class="bg-white rounded-xl p-6"><p class="text-3xl font-light"><%= animals.filter(a => a.featured).length %></p><p class="text-neutral-400 text-sm">Featured</p></div>
-  <div class="bg-white rounded-xl p-6"><p class="text-3xl font-light"><%= bookings.filter(b => b.status === 'pending').length %></p><p class="text-neutral-400 text-sm">Pending Bookings</p></div>
+  <div class="bg-white rounded-xl p-6"><p class="text-3xl font-light"><%= typeof pendingBookings !== 'undefined' ? pendingBookings : bookings.filter(b => b.status === 'pending').length %></p><p class="text-neutral-400 text-sm">Pending Bookings</p></div>
   <div class="bg-white rounded-xl p-6"><p class="text-3xl font-light"><%= animals.reduce((s,a) => s + (a.photos?.length || 0), 0) %></p><p class="text-neutral-400 text-sm">Photos</p></div>
 </div>
 
@@ -23,8 +23,8 @@
       <p class="text-neutral-400 text-sm">No bookings yet</p>
     <% } else { %>
       <ul class="space-y-2">
-        <% bookings.slice(-3).reverse().forEach(b => { %>
-          <li class="flex justify-between text-sm p-2 bg-neutral-50 rounded"><span><%= b.organization %></span><span class="text-neutral-400"><%= b.status %></span></li>
+        <% bookings.slice(0, 3).forEach(b => { %>
+          <li><a href="/admin/bookings/<%= b.id %>" class="flex justify-between gap-3 text-sm p-2 bg-neutral-50 rounded hover:bg-neutral-100 transition"><span class="<%= b.read_at ? '' : 'font-semibold' %>"><% if (!b.read_at) { %><span class="inline-block w-2 h-2 bg-amber-400 rounded-full mr-2 align-middle"></span><% } %><%= b.organization %></span><span class="text-neutral-400"><%= b.status %></span></a></li>
         <% }); %>
       </ul>
     <% } %>
