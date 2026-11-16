@@ -34,9 +34,21 @@
     <% } %>
   </div>
 <% } else { %>
+  <form method="POST" action="/admin/bookings/delete-selected" id="bulk-form" onsubmit="return confirm('Delete the selected requests? This can’t be undone.')">
+  <input type="hidden" name="filter" value="<%= filter %>">
+  <div class="flex items-center justify-between gap-3 mb-3 px-1">
+    <label class="inline-flex items-center gap-2 text-sm text-neutral-600 cursor-pointer">
+      <input type="checkbox" id="select-all" class="w-4 h-4 accent-neutral-900"> Select all
+    </label>
+    <button type="submit" id="bulk-delete" disabled class="text-sm px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 transition disabled:opacity-30 disabled:cursor-not-allowed">Delete selected</button>
+  </div>
   <div class="bg-white rounded-xl divide-y divide-neutral-100 overflow-hidden">
     <% bookings.forEach(b => { const unread = !b.read_at; %>
-      <a href="/admin/bookings/<%= b.id %>" class="block px-5 py-4 hover:bg-neutral-50 transition <%= unread ? 'bg-amber-50/40' : '' %>">
+      <div class="flex items-stretch <%= unread ? 'bg-amber-50/40' : '' %>">
+      <label class="flex items-start pl-4 pr-1 pt-5 cursor-pointer" title="Select">
+        <input type="checkbox" name="ids" value="<%= b.id %>" class="row-check w-4 h-4 accent-neutral-900">
+      </label>
+      <a href="/admin/bookings/<%= b.id %>" class="flex-1 min-w-0 block pl-2 pr-5 py-4 hover:bg-neutral-50 transition">
         <div class="flex items-start gap-3">
           <span class="mt-2 w-2 h-2 rounded-full shrink-0 <%= unread ? 'bg-amber-400' : 'bg-transparent' %>" aria-hidden="true"></span>
           <div class="flex-1 min-w-0">
@@ -57,8 +69,20 @@
           <span class="shrink-0 px-2.5 py-1 rounded-full text-xs capitalize <%= badge[b.status] || badge.declined %>"><%= b.status %></span>
         </div>
       </a>
+      </div>
     <% }); %>
   </div>
+  </form>
+  <script>
+  (function () {
+    const all = document.getElementById('select-all');
+    const checks = Array.from(document.querySelectorAll('.row-check'));
+    const btn = document.getElementById('bulk-delete');
+    const sync = () => { const n = checks.filter(c => c.checked).length; btn.disabled = n === 0; btn.textContent = n ? 'Delete ' + n + ' selected' : 'Delete selected'; all.checked = n === checks.length; };
+    all.addEventListener('change', () => { checks.forEach(c => { c.checked = all.checked; }); sync(); });
+    checks.forEach(c => c.addEventListener('change', sync));
+  })();
+  </script>
 <% } %>
 
 <%- include('../partials/admin-footer') %>

@@ -120,7 +120,11 @@
       <% } else { %>
         <% if (error) { %>
           <div class="bg-red-50 text-red-700 px-5 py-4 rounded-xl mb-6 text-sm" role="alert">
-            <%= error === 'save' ? 'Your request didn’t go through. Please try again, or contact us directly.' : 'Please add your organization, your name, and a valid email address.' %>
+            <%= ({
+              save: 'Your request didn’t go through. Please try again, or contact us directly.',
+              expired: 'This page was open for a long time, so please send your request again.',
+              busy: 'We’ve received several requests from your connection already. Please try again in an hour, or contact us directly.'
+            })[error] || 'Please add your organization, your name, and a valid email address.' %>
           </div>
         <% } %>
 
@@ -129,6 +133,7 @@
           <div class="absolute -left-[9999px]" aria-hidden="true">
             <label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
           </div>
+          <input type="hidden" name="ft" value="<%= typeof formToken !== 'undefined' ? formToken : '' %>">
 
           <fieldset>
             <legend class="font-medium text-neutral-900 mb-4">Who is the visit for?</legend>

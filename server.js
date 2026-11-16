@@ -71,6 +71,53 @@ function safeBooking(b) {
   return out;
 }
 
+// ---------- Spam protection (no extra packages) ----------
+const crypto = require('crypto');
+const FORM_SECRET = process.env.SESSION_SECRET || 'sanctuary-secret-key-change-me';
+
+// Signed timestamp put in every form. Bots that post directly don't have one,
+// and bots that fill the form instantly fail the minimum-time check.
+function makeFormToken() {
+  const t = Date.now().toString(36);
+  const sig = crypto.createHmac('sha256', FORM_SECRET).update(t).digest('hex').slice(0, 20);
+  return t + '.' + sig;
+}
+function checkFormToken(token, minMs = 3000) {
+  if (!token || typeof token !== 'string' || token.indexOf('.') < 0) return 'no-token';
+  const [t, sig] = token.split('.');
+  const good = crypto.createHmac('sha256', FORM_SECRET).update(t).digest('hex').slice(0, 20);
+  if (sig !== good) return 'bad-token';
+  const age = Date.now() - parseInt(t, 36);
+  if (!(age >= 0)) return 'bad-token';
+  if (age < minMs) return 'too-fast';
+  if (age > 2 * 24 * 60 * 60 * 1000) return 'expired';
+  return null;
+}
+
+function clientIp(req) {
+  return (String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
+}
+const rateBuckets = new Map();
+function rateLimited(kind, req, max, windowMs) {
+  const key = kind + ':' + clientIp(req);
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) || []).filter(ts => now - ts < windowMs);
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  return hits.length > max;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, hits] of rateBuckets) if (!hits.some(ts => now - ts < 60 * 60 * 1000)) rateBuckets.delete(k);
+}, 10 * 60 * 1000).unref();
+
+const countLinks = (str) => (String(str || '').match(/https?:\/\/|www\.|\[url|<a\s/gi) || []).length;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function logSpam(where, reason, req) { console.log(`Blocked spam on ${where}: ${reason} (${clientIp(req)})`); }
+
+// Make a fresh form token available to every page (footer signup, booking form)
+app.use((req, res, next) => { res.locals.formToken = makeFormToken(); next(); });
+
 // Unread booking count for the admin nav badge
 app.use('/admin', async (req, res, next) => {
   res.locals.newBookingCount = 0;
@@ -834,6 +881,7 @@ function generateResponse(animal, msg) {
 initDB().catch(console.error);
 
 app.locals.calcAge = calcAge;
+app.locals.getAgeCategory = getAgeCategory;
 
 const chatEngine = createChatEngine({ speciesKnowledge, breedKnowledge, calcAge, getAgeCategory });
 
@@ -870,14 +918,27 @@ app.get('/', async (req, res) => {
 });
 
 app.get('/animals', async (req, res) => {
-  let animals = (await pool.query('SELECT * FROM animals')).rows.map(formatAnimal);
+  const all = (await pool.query('SELECT * FROM animals')).rows.map(formatAnimal);
   const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
-  const { species, sort } = req.query;
+  const { species, sort, age } = req.query;
+  // Default order: featured first, then animals with photos, then by name
+  all.sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0)
+    || (b.photos.length ? 1 : 0) - (a.photos.length ? 1 : 0)
+    || String(a.name).localeCompare(String(b.name)));
+  let animals = all;
   if (species) animals = animals.filter(a => a.species === species);
-  if (sort === 'age') animals.sort((a, b) => new Date(a.birthday) - new Date(b.birthday));
-  if (sort === 'name') animals.sort((a, b) => a.name.localeCompare(b.name));
-  const speciesList = [...new Set((await pool.query('SELECT * FROM animals')).rows.map(a => a.species))];
-  res.render('public/animals', { animals, settings, speciesList, currentSpecies: species, currentSort: sort });
+  if (age === 'senior') animals = animals.filter(a => getAgeCategory(a.birthday) === 'senior');
+  if (age === 'baby') animals = animals.filter(a => getAgeCategory(a.birthday) === 'baby');
+  if (sort === 'age') animals = animals.slice().sort((a, b) => new Date(a.birthday) - new Date(b.birthday));
+  if (sort === 'name') animals = animals.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const speciesList = [...new Set(all.map(a => a.species))].filter(Boolean);
+  const counts = {
+    all: all.length,
+    senior: all.filter(a => getAgeCategory(a.birthday) === 'senior').length,
+    baby: all.filter(a => getAgeCategory(a.birthday) === 'baby').length
+  };
+  speciesList.forEach(sp => { counts[sp] = all.filter(a => a.species === sp).length; });
+  res.render('public/animals', { animals, settings, speciesList, counts, currentSpecies: species, currentAge: age, currentSort: sort });
 });
 
 app.get('/animal/:id', async (req, res) => {
@@ -885,7 +946,11 @@ app.get('/animal/:id', async (req, res) => {
   if (result.rows.length === 0) return res.status(404).send('Not found');
   const animal = formatAnimal(result.rows[0]);
   const settings = formatSettings((await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0]);
-  res.render('public/animal', { animal, settings });
+  // A few other animals to keep visitors browsing: photos and featured first, shuffled within that
+  const others = (await pool.query('SELECT * FROM animals WHERE id <> $1', [animal.id])).rows.map(formatAnimal)
+    .map(a => ({ a, r: (a.photos.length ? 2 : 0) + (a.featured ? 1 : 0) + Math.random() }))
+    .sort((x, y) => y.r - x.r).slice(0, 3).map(x => x.a);
+  res.render('public/animal', { animal, settings, others });
 });
 
 app.get('/chat/:id', async (req, res) => {
@@ -973,7 +1038,14 @@ app.get('/book', async (req, res) => {
 
 app.post('/book', async (req, res) => {
   // Honeypot: real people never fill the hidden "website" field
-  if (req.body.website) return res.redirect('/book?success=1');
+  if (req.body.website) { logSpam('booking', 'honeypot', req); return res.redirect('/book?success=1#request'); }
+  const tokenProblem = checkFormToken(req.body.ft);
+  if (tokenProblem === 'expired') return res.redirect('/book?error=expired#request');
+  if (tokenProblem) { logSpam('booking', tokenProblem, req); return res.redirect('/book?success=1#request'); }
+  if (rateLimited('booking', req, 5, 60 * 60 * 1000)) { logSpam('booking', 'rate-limit', req); return res.redirect('/book?error=busy#request'); }
+  if (countLinks(req.body.organization) || countLinks(req.body.contact) || countLinks(req.body.message) > 2) {
+    logSpam('booking', 'links', req); return res.redirect('/book?success=1#request');
+  }
 
   const clean = (v, max) => String(v || '').trim().slice(0, max);
   const booking = {
@@ -1017,12 +1089,19 @@ app.get('/about', async (req, res) => {
 });
 
 app.post('/subscribe', async (req, res) => {
-  const email = req.body.email;
-  if (!email) return res.status(400).json({ error: 'Email required' });
+  const email = String(req.body.email || '').trim().toLowerCase().slice(0, 200);
+  if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'Please enter a valid email.' });
+  // Spam gets a normal-looking success so bots don't adapt, but nothing is saved or sent
+  if (req.body.website) { logSpam('subscribe', 'honeypot', req); return res.json({ success: true }); }
+  const tokenProblem = checkFormToken(req.body.ft, 1500);
+  if (tokenProblem === 'expired') return res.status(400).json({ error: 'This page was open a long time. Please refresh and try again.' });
+  if (tokenProblem === 'too-fast') { logSpam('subscribe', 'too-fast', req); return res.status(400).json({ error: 'Please try that again.' }); }
+  if (tokenProblem) { logSpam('subscribe', tokenProblem, req); return res.json({ success: true }); }
+  if (rateLimited('subscribe', req, 5, 60 * 60 * 1000)) { logSpam('subscribe', 'rate-limit', req); return res.json({ success: true }); }
   try {
-    await pool.query('INSERT INTO subscribers (id, email, source, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT (email) DO NOTHING',
+    const inserted = await pool.query('INSERT INTO subscribers (id, email, source, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT (email) DO NOTHING',
       [uuidv4(), email, 'newsletter', new Date().toISOString()]);
-    await sendWelcomeEmail(email);
+    if (inserted.rowCount > 0) await sendWelcomeEmail(email);
     res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: 'Failed to subscribe' });
@@ -1165,6 +1244,9 @@ app.get('/admin/login', (req, res) => {
 });
 
 app.post('/admin/login', (req, res) => {
+  if (rateLimited('login', req, 10, 15 * 60 * 1000)) {
+    return res.render('admin/login', { error: 'Too many attempts. Wait 15 minutes and try again.' });
+  }
   if (req.body.password === ADMIN_PASSWORD) {
     req.session.isAdmin = true;
     res.redirect('/admin');
@@ -1283,6 +1365,21 @@ app.post('/admin/bookings/:id/notes', requireAdmin, async (req, res) => {
   res.redirect('/admin/bookings/' + encodeURIComponent(req.params.id) + '?saved=1');
 });
 
+app.post('/admin/bookings/delete-selected', requireAdmin, async (req, res) => {
+  const ids = [].concat(req.body.ids || []).map(String).slice(0, 1000);
+  try {
+    if (ids.length) await pool.query('DELETE FROM bookings WHERE id = ANY($1::text[])', [ids]);
+  } catch (e) { console.error('Booking bulk delete failed:', e); }
+  res.redirect('/admin/bookings' + (req.body.filter && req.body.filter !== 'all' ? '?filter=' + encodeURIComponent(req.body.filter) : '') );
+});
+
+app.post('/admin/bookings/:id/delete', requireAdmin, async (req, res) => {
+  try {
+    await pool.query('DELETE FROM bookings WHERE id = $1', [req.params.id]);
+  } catch (e) { console.error('Booking delete failed:', e); }
+  res.redirect('/admin/bookings');
+});
+
 app.post('/admin/bookings/:id/unread', requireAdmin, async (req, res) => {
   try {
     await pool.query('UPDATE bookings SET read_at = NULL WHERE id = $1', [req.params.id]);
@@ -1319,6 +1416,14 @@ app.get('/admin/subscribers/export', requireAdmin, async (req, res) => {
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename=subscribers.csv');
   res.send(csv);
+});
+
+app.post('/admin/subscribers/delete-selected', requireAdmin, async (req, res) => {
+  const ids = [].concat(req.body.ids || []).map(String).slice(0, 5000);
+  try {
+    if (ids.length) await pool.query('DELETE FROM subscribers WHERE id = ANY($1::text[])', [ids]);
+  } catch (e) { console.error('Subscriber bulk delete failed:', e); }
+  res.redirect('/admin/subscribers');
 });
 
 app.post('/admin/subscribers/:id/delete', requireAdmin, async (req, res) => {

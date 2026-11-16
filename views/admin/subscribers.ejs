@@ -31,10 +31,17 @@
       <a href="/admin/subscribers/export" class="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700 transition">Export CSV</a>
     </div>
 
+    <% if (subscribers.length) { %>
+    <div class="flex justify-end mb-3">
+      <button type="submit" form="sub-bulk" id="bulk-delete" disabled class="text-sm px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 transition disabled:opacity-30 disabled:cursor-not-allowed">Remove selected</button>
+    </div>
+    <form id="sub-bulk" method="POST" action="/admin/subscribers/delete-selected" onsubmit="return confirm('Remove the selected subscribers?')"></form>
+    <% } %>
     <div class="bg-white rounded-xl border border-neutral-200 overflow-hidden">
       <table class="w-full">
         <thead class="bg-neutral-50 border-b border-neutral-200">
           <tr>
+            <th class="pl-6 py-3 w-8"><input type="checkbox" id="select-all" class="w-4 h-4 accent-neutral-900" aria-label="Select all"></th>
             <th class="text-left px-6 py-3 text-sm font-medium text-neutral-600">Email</th>
             <th class="text-left px-6 py-3 text-sm font-medium text-neutral-600">Source</th>
             <th class="text-left px-6 py-3 text-sm font-medium text-neutral-600">Date</th>
@@ -44,11 +51,12 @@
         <tbody class="divide-y divide-neutral-100">
           <% if (subscribers.length === 0) { %>
             <tr>
-              <td colspan="4" class="px-6 py-12 text-center text-neutral-400">No subscribers yet</td>
+              <td colspan="5" class="px-6 py-12 text-center text-neutral-400">No subscribers yet</td>
             </tr>
           <% } %>
           <% subscribers.forEach(sub => { %>
             <tr class="hover:bg-neutral-50">
+              <td class="pl-6 py-4"><input type="checkbox" name="ids" value="<%= sub.id %>" form="sub-bulk" class="row-check w-4 h-4 accent-neutral-900" aria-label="Select <%= sub.email %>"></td>
               <td class="px-6 py-4 text-sm"><%= sub.email %></td>
               <td class="px-6 py-4 text-sm">
                 <span class="inline-block px-2 py-1 rounded-full text-xs <%= sub.source === 'booking' ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600' %>">
@@ -67,5 +75,15 @@
       </table>
     </div>
   </main>
+  <script>
+  (function () {
+    const all = document.getElementById('select-all'); if (!all) return;
+    const checks = Array.from(document.querySelectorAll('.row-check'));
+    const btn = document.getElementById('bulk-delete');
+    const sync = () => { const n = checks.filter(c => c.checked).length; btn.disabled = n === 0; btn.textContent = n ? 'Remove ' + n + ' selected' : 'Remove selected'; all.checked = n > 0 && n === checks.length; };
+    all.addEventListener('change', () => { checks.forEach(c => { c.checked = all.checked; }); sync(); });
+    checks.forEach(c => c.addEventListener('change', sync));
+  })();
+  </script>
 </body>
 </html>
