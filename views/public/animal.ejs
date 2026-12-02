@@ -1,4 +1,4 @@
-<%- include('../partials/header', { settings, title: animal.name }) %>
+<%- include('../partials/header', { settings, title: animal.name + (animal.breed ? ', ' + animal.breed : ''), description: [animal.description, animal.personality].filter(Boolean).join(' '), image: animal.photos[0] }) %>
 <%
   const ageText = (b) => {
     if (!b) return '';
