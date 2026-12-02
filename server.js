@@ -54,6 +54,79 @@ app.use((req, res, next) => {
   next();
 });
 
+// SEO: canonical URL for every page, and noindex on pages that should not appear in search
+const SITE_URL = (process.env.SITE_URL || 'https://www.sierraalpacas.org').replace(/\/+$/, '');
+app.use((req, res, next) => {
+  res.locals.siteUrl = SITE_URL;
+  res.locals.canonicalPath = req.path;
+  res.locals.canonicalUrl = SITE_URL + req.path;
+  res.locals.noindex = /^\/(cart|order|chat|admin)(\/|$)/.test(req.path);
+  next();
+});
+
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send([
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /cart',
+    'Disallow: /order/',
+    'Disallow: /chat/',
+    '',
+    `Sitemap: ${SITE_URL}/sitemap.xml`,
+    ''
+  ].join('\n'));
+});
+
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    const animals = (await pool.query('SELECT id FROM animals')).rows;
+    const products = (await pool.query('SELECT id FROM products WHERE active = true')).rows;
+    const paths = ['/', '/animals', '/about', '/book', '/donate', '/shop']
+      .concat(animals.map(a => '/animal/' + encodeURIComponent(a.id)))
+      .concat(products.map(p => '/shop/' + encodeURIComponent(p.id)));
+    const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+      + paths.map(p => `  <url><loc>${SITE_URL}${p}</loc></url>`).join('\n')
+      + '\n</urlset>\n';
+    res.type('application/xml').send(xml);
+  } catch (e) {
+    res.status(500).type('text/plain').send('Sitemap unavailable');
+  }
+});
+
+// Plain-text summary for AI assistants and answer engines (llms.txt convention)
+app.get('/llms.txt', async (req, res) => {
+  try {
+    const row = (await pool.query('SELECT * FROM settings WHERE id = 1')).rows[0];
+    const s = formatSettings(row);
+    const animals = (await pool.query('SELECT * FROM animals')).rows.map(formatAnimal)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const lines = [
+      `# ${s.siteName}`,
+      '',
+      `> ${String(s.about || s.tagline || '').replace(/\s+/g, ' ').trim()}`,
+      '',
+      s.location ? `Location: ${s.location}` : '',
+      s.email ? `Email: ${s.email}` : '',
+      s.phone ? `Phone: ${s.phone}` : '',
+      '',
+      '## Pages',
+      `- [Meet the herd](${SITE_URL}/animals): every animal at the sanctuary, with photos and stories`,
+      `- [Book a visit](${SITE_URL}/book): schedule a visit to meet the animals`,
+      `- [Support us](${SITE_URL}/donate): donations and memberships`,
+      `- [Shop](${SITE_URL}/shop): merchandise that supports the sanctuary`,
+      `- [About](${SITE_URL}/about): who we are`,
+      '',
+      '## Animals',
+      ...animals.map(a => `- [${a.name}](${SITE_URL}/animal/${encodeURIComponent(a.id)}): ${[a.breed, a.species].filter(Boolean).join(' ')}${a.personality ? '. ' + a.personality : ''}`),
+      ''
+    ].filter((l, i, arr) => l !== '' || arr[i - 1] !== '');
+    res.type('text/plain').send(lines.join('\n'));
+  } catch (e) {
+    res.status(500).type('text/plain').send('Unavailable');
+  }
+});
+
 function requireAdmin(req, res, next) {
   if (req.session.isAdmin) return next();
   res.redirect('/admin/login');

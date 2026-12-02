@@ -3,7 +3,37 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= typeof title !== 'undefined' ? title + ' - ' : '' %><%= settings.siteName %></title>
+  <%
+    const pageTitle = (typeof title !== 'undefined' ? title + ' - ' : '') + settings.siteName;
+    const pageDesc = String((typeof description !== 'undefined' && description) || settings.about || settings.tagline || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const pageImage = (typeof image !== 'undefined' && image) || settings.heroImage || settings.logo || '';
+  %>
+  <title><%= pageTitle %></title>
+  <meta name="description" content="<%= pageDesc %>">
+  <% if (typeof noindex !== 'undefined' && noindex) { %><meta name="robots" content="noindex"><% } %>
+  <link rel="canonical" href="<%= canonicalUrl %>">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="<%= settings.siteName %>">
+  <meta property="og:title" content="<%= pageTitle %>">
+  <meta property="og:description" content="<%= pageDesc %>">
+  <meta property="og:url" content="<%= canonicalUrl %>">
+  <% if (pageImage) { %><meta property="og:image" content="<%= pageImage %>"><% } %>
+  <meta name="twitter:card" content="<%= pageImage ? 'summary_large_image' : 'summary' %>">
+  <% if (canonicalPath === '/') { %>
+  <script type="application/ld+json"><%- JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': ['AnimalShelter', 'NGO'],
+    name: settings.siteName,
+    url: siteUrl + '/',
+    description: pageDesc || undefined,
+    slogan: settings.tagline || undefined,
+    logo: settings.logo || undefined,
+    image: pageImage || undefined,
+    email: settings.email || undefined,
+    telephone: settings.phone || undefined,
+    address: settings.location ? { '@type': 'PostalAddress', addressLocality: String(settings.location).split(',')[0].trim(), addressRegion: (String(settings.location).split(',')[1] || '').trim() || undefined, addressCountry: 'US' } : undefined
+  }).replace(/</g, '\\u003c') %></script>
+  <% } %>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
   <style>* { font-family: 'Inter', sans-serif; }</style>
